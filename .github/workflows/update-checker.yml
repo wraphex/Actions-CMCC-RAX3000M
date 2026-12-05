@@ -3,13 +3,17 @@ name: Check for Upstream Release
 on:
   workflow_dispatch:
   schedule:
-     # 每天 UTC 8:00 检查一次（原为每小时，可按需调整）
+     # 每天 UTC 8:00 检查一次（无变更则跳过构建）
      - cron: '0 8 * * *'
 
-# ‼️ 上游仓库信息
+# ‼️ 上游信息
+# 固件源码：chasey-dev 的 25.12 分支（内核 / MTK 驱动 / HNAT 修复都来自这里）
+# 代理内核：Nikki RS 的 nikki-rs/Makefile（clash-rs 版本号）
 env:
-  UPSTREAM_REPO: "nikkinikki-org/OpenWrt-nikki"
-  MAKEFILE_PATH: "mihomo-meta/Makefile"
+  UPSTREAM_REPO: "chasey-dev/immortalwrt-mt798x-rebase"
+  UPSTREAM_BRANCH: "25.12"
+  CORE_REPO: "CHKayanami/OpenWrt-nikki-rs"
+  CORE_MAKEFILE: "nikki-rs/Makefile"
 
 jobs:
   check:
@@ -19,39 +23,48 @@ jobs:
       latest_tag: ${{ steps.vars.outputs.latest_tag }}
 
     steps:
-      - name: 1. 获取上游 Makefile 文件内容
-        id: get_makefile
+      - name: 1. 取固件源码分支最新提交
+        id: upstream
         uses: octokit/request-action@v3.x
         with:
-          route: GET /repos/${{ env.UPSTREAM_REPO }}/contents/${{ env.MAKEFILE_PATH }}
+          route: GET /repos/${{ env.UPSTREAM_REPO }}/commits/${{ env.UPSTREAM_BRANCH }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: 2. 解码并提取 PKG_VERSION
+      - name: 2. 取 Nikki RS 的 Makefile
+        id: core
+        uses: octokit/request-action@v3.x
+        with:
+          route: GET /repos/${{ env.CORE_REPO }}/contents/${{ env.CORE_MAKEFILE }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: 3. 组装版本标识（源码 SHA + 内核版本）
         id: vars
         run: |
-          # 解码 Base64 内容（处理换行符）
-          CONTENT=$(echo "${{ fromJson(steps.get_makefile.outputs.data).content }}" | base64 -d 2>/dev/null || echo "${{ fromJson(steps.get_makefile.outputs.data).content }}" | base64 --decode)
-          
-          # 提取 PKG_VERSION:= 后面的版本号
-          LATEST_TAG=$(echo "$CONTENT" | grep -oP 'PKG_VERSION:=\K.*' | tr -d '[:space:]')
-          
-          if [ -z "$LATEST_TAG" ]; then
-            echo "⚠️ 未能从 Makefile 中提取到 PKG_VERSION，请检查路径是否正确。"
+          SHA=$(echo "${{ fromJson(steps.upstream.outputs.data).sha }}" | cut -c1-12)
+          CONTENT=$(echo "${{ fromJson(steps.core.outputs.data).content }}" | base64 -d 2>/dev/null || echo "${{ fromJson(steps.core.outputs.data).content }}" | base64 --decode)
+          CORE=$(echo "$CONTENT" | grep -oP 'PKG_VERSION:=\K.*' | tr -d '[:space:]')
+
+          if [ -z "$SHA" ]; then
+            echo "⚠️ 未能获取上游提交，跳过本次执行。"
             echo "latest_tag=unknown" >> $GITHUB_OUTPUT
+          elif [ -z "$CORE" ]; then
+            echo "✅ 源码提交: $SHA（内核版本未解析到，仅按源码变更判断）"
+            echo "latest_tag=$SHA" >> $GITHUB_OUTPUT
           else
-            echo "✅ 提取到 PKG_VERSION: $LATEST_TAG"
-            echo "latest_tag=$LATEST_TAG" >> $GITHUB_OUTPUT
+            echo "✅ 源码提交: $SHA / 内核版本: $CORE"
+            echo "latest_tag=${SHA}-${CORE}" >> $GITHUB_OUTPUT
           fi
 
-      - name: 3. 恢复缓存的版本号
+      - name: 4. 恢复缓存的版本号
         id: cache-tag
         uses: actions/cache/restore@v5
         with:
           path: ./.cache/latest_tag
           key: upstream-version-${{ steps.vars.outputs.latest_tag }}
 
-      - name: 4. 检查版本号是否为新
+      - name: 5. 检查是否有新变化
         id: check_new
         run: |
           if [ "${{ steps.cache-tag.outputs.cache-hit }}" == "true" ]; then
@@ -65,20 +78,20 @@ jobs:
             echo "run_job=true" >> $GITHUB_OUTPUT
           fi
 
-      - name: 5. (如果为新) 创建用于缓存的标记文件
+      - name: 6. (如果为新) 创建用于缓存的标记文件
         if: steps.check_new.outputs.run_job == 'true'
         run: |
           mkdir -p ./.cache
           echo "${{ steps.vars.outputs.latest_tag }}" > ./.cache/latest_tag
 
-      - name: 6. (如果为新) 缓存新版本号
+      - name: 7. (如果为新) 缓存新版本号
         if: steps.check_new.outputs.run_job == 'true'
         uses: actions/cache/save@v5
         with:
           path: ./.cache/latest_tag
           key: upstream-version-${{ steps.vars.outputs.latest_tag }}
 
-      - name: 7. Delete workflow runs
+      - name: 8. Delete workflow runs
         uses: Mattraks/delete-workflow-runs@main
         with:
           retain_days: 1
