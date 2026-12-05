@@ -11,9 +11,6 @@
 #
 
 
-# Modify default IP and password
-sed -i 's/192.168.1.1/192.168.2.1/g' package/base-files/files/bin/config_generate
-
 # 把仓库自带的 oxidns 包加进构建（只装二进制 + WebUI + 上游默认 config）
 REPO_ROOT="${GITHUB_WORKSPACE:-$(pwd)/..}"
 rm -rf package/oxidns
