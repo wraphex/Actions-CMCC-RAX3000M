@@ -9,7 +9,7 @@
 ## 特性
 
 * nikki-rs (clash-rs)
-* smartdns
+* oxidns
 * DDNS
 * turboacc-mtk
 * HNAT 硬件加速

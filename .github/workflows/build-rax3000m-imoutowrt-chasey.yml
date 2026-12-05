@@ -238,7 +238,7 @@ jobs:
         echo "后台：192.168.2.1" >> release.txt
         echo "账号：root" >> release.txt
         echo "密码：无" >> release.txt
-        echo "集成插件：nikki-rs(clash-rs) smartdns ddns turboacc-mtk" >> release.txt
+        echo "集成插件：nikki-rs(clash-rs) oxidns ddns turboacc-mtk" >> release.txt
         echo "status=success" >> $GITHUB_OUTPUT
 
     - name: Upload firmware to release

@@ -14,13 +14,10 @@
 # Modify default IP and password
 sed -i 's/192.168.1.1/192.168.2.1/g' package/base-files/files/bin/config_generate
 
-# 升级备份默认值：smartdns 的 domain-set 必须进备份
-# （文件缺失会导致 smartdns 加载配置失败并退出，而 start_service 不会自动下载）
-cat > package/base-files/files/etc/sysupgrade.conf <<'SYSUPGRADE'
-## This file contains files and directories that should
-## be preserved during an upgrade.
-/etc/smartdns/domain-set
-SYSUPGRADE
+# 把仓库自带的 oxidns 包加进构建（只装二进制 + WebUI + 上游默认 config）
+REPO_ROOT="${GITHUB_WORKSPACE:-$(pwd)/..}"
+rm -rf package/oxidns
+cp -r "$REPO_ROOT/oxidns" package/oxidns
 
 # 修改连接数
 # sed -i 's/net.netfilter.nf_conntrack_max=.*/net.netfilter.nf_conntrack_max=65535/g' package/kernel/linux/files/sysctl-nf-conntrack.conf
