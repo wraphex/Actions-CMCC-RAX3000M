@@ -10,7 +10,7 @@
 
 ## 特性
 
-* OpenClash or nikki
+* nikki-rs (clash-rs)
 * 网络唤醒
 * DDNS
 * Samba4
@@ -35,14 +35,12 @@
 ## 已知问题
 #### 免责声明：以下部分已知问题为个人实测，可能还有未知问题，本人不对因固件导致的问题和事故承担任何责任
 
-* ~~已知237源码集成的Mediatek HNAT加速，在WiFi连接下会导致App图片等资源加载异常，要一劳永逸的话直接关掉，非要同时使用并且想尽量缓解症状的话可以关闭ipv6且将HNAT连接速率绑定阈值调至1~~(chasey-dev源码无此问题)
 * turboacc仅开启BBR算法可用，请勿打开其中的硬件加速选项，mtk硬件加速已经默认开启，与turboacc中的硬件加速以及防火墙中的路由/NAT卸载功能冲突，打开会无限重启。
 
 ## 所用源码
 
-* [hanwckf](https://github.com/hanwckf/immortalwrt-mt798x)(immortalwrt 21.02,历史,2025.10-2025.12)
-* [237](https://github.com/padavanonly/immortalwrt-mt798x-6.6)(immortalwrt 24.10,历史,2025.12-2026.7)
-* [chasey-dev](https://github.com/chasey-dev/immortalwrt-mt798x-rebase)(immortalwrt 25.12,目前使用)
+* [chasey-dev](https://github.com/chasey-dev/immortalwrt-mt798x-rebase)(immortalwrt 25.12)
+* [Nikki RS](https://github.com/CHKayanami/OpenWrt-nikki-rs)(内核: clash-rs, Rust)
 
 ## 感谢
 
