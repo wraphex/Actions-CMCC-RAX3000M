@@ -114,6 +114,46 @@ jobs:
 #        echo "::set-env name=useVersionInfo::$useVersionInfo"
 #        echo "::set-env name=DATE::$(date "+%Y-%m-%d %H:%M:%S")"
 
+    - name: Collect provenance
+      id: prov
+      env:
+        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        UPSTREAM: chasey-dev/immortalwrt-mt798x-rebase
+      run: |
+        set -uo pipefail
+        cd openwrt
+        UPSTREAM_SHA=$(git rev-parse HEAD)
+        echo "UPSTREAM_SHA=$UPSTREAM_SHA" >> "$GITHUB_ENV"
+
+        LAST_TAG=$(gh api "repos/${{ github.repository }}/releases/latest" --jq .tag_name 2>/dev/null || true)
+        LAST_BODY=$(gh api "repos/${{ github.repository }}/releases/latest" --jq .body 2>/dev/null || true)
+        PREV_SHA=$(printf '%s' "$LAST_BODY" | grep -oE 'upstream-sha:[0-9a-f]{7,40}' | head -1 | cut -d: -f2 || true)
+
+        # 上游源码：上次构建的 SHA -> 本次 SHA 之间的提交
+        {
+          if [ -n "$PREV_SHA" ] && [ "$PREV_SHA" != "$UPSTREAM_SHA" ]; then
+            gh api "repos/$UPSTREAM/compare/${PREV_SHA}...${UPSTREAM_SHA}" \
+              --jq '.commits | reverse | .[] | "- `" + (.sha[0:7]) + "` " + (.commit.message | split("\n")[0])' 2>/dev/null | head -30 \
+              || echo "- 无法比较（上游可能 rebase 重写了历史）"
+          elif [ -n "$PREV_SHA" ]; then
+            echo "- 与上次构建相同，上游无新提交"
+          else
+            echo "- 无历史记录可对比（首次带标记构建）"
+          fi
+        } > "$GITHUB_WORKSPACE/upstream-changes.md"
+
+        # 本仓库改动：上次 release -> 当前提交
+        REPO_SHA=$(git -C "$GITHUB_WORKSPACE" rev-parse HEAD)
+        {
+          if [ -n "$LAST_TAG" ]; then
+            gh api "repos/${{ github.repository }}/compare/${LAST_TAG}...${REPO_SHA}" \
+              --jq '.commits | reverse | .[] | "- " + (.commit.message | split("\n")[0])' 2>/dev/null | head -20 \
+              || echo "- 无法比较"
+          else
+            echo "- 首次构建"
+          fi
+        } > "$GITHUB_WORKSPACE/repo-changes.md"
+
     - name: Load custom feeds
       run: |
         [ -e $FEEDS_CONF ] && mv $FEEDS_CONF openwrt/feeds.conf.default
@@ -171,6 +211,31 @@ jobs:
         echo "FILE_DATE=_$(date +"%Y%m%d%H%M")" >> $GITHUB_ENV
 #        [ -s DEVICE_NAME ] && echo "::set-env name=DEVICE_NAME::_$(cat DEVICE_NAME)"
 #        echo "::set-env name=FILE_DATE::_$(date +"%Y%m%d%H%M")"
+
+    - name: Collect component versions
+      if: steps.compile.outputs.status == 'success' && !cancelled()
+      run: |
+        set -uo pipefail
+        cd openwrt
+        LINUX_VER=$(ls -d build_dir/target-*/linux-*/linux-6.* 2>/dev/null | sed -n '1s#.*/linux-\([0-9.]*\)#\1#p' || true)
+        DISTRIB_DESC=$(sed -n 's/^DISTRIB_DESCRIPTION="\(.*\)"/\1/p' bin/targets/*/*/version.buildinfo 2>/dev/null | head -1 || true)
+        NIKKI_VER=$(grep -m1 -oP '^PKG_VERSION:=\K.*' feeds/nikki_rs/nikki-rs/Makefile 2>/dev/null | tr -d ' \r' || true)
+        CLASH_VER=$(grep -m1 -oP '^PKG_VERSION:=\K.*' feeds/nikki_rs/clash-rs/Makefile 2>/dev/null | tr -d ' \r' || true)
+        OXIDNS_VER=$(grep -m1 -oP '^PKG_VERSION:=\K.*' package/oxidns/Makefile 2>/dev/null | tr -d ' \r' || true)
+        {
+          echo "LINUX_VER=$LINUX_VER"
+          echo "DISTRIB_DESC=$DISTRIB_DESC"
+        } >> "$GITHUB_ENV"
+        {
+          echo "### 组件版本"
+          echo ""
+          echo "| 组件 | 版本 |"
+          echo "| --- | --- |"
+          echo "| 内核 | ${LINUX_VER:-未知} |"
+          echo "| oxidns | ${OXIDNS_VER:-未知} |"
+          echo "| nikki-rs | ${NIKKI_VER:-未知} |"
+          echo "| clash-rs | ${CLASH_VER:-未知} |"
+        } > "$GITHUB_WORKSPACE/component-versions.md"
 
     - name: Check space usage
       if: (!cancelled())
@@ -232,13 +297,58 @@ jobs:
       id: tag
       if: env.UPLOAD_RELEASE == 'true' && !cancelled()
       run: |
+        set -uo pipefail
         echo "release_tag=$(date +"%Y.%m.%d-%H%M-immortalwrt-6.12-cmcc_rax3000m")" >> $GITHUB_OUTPUT
-        touch release.txt
-        echo "cmcc_rax3000m-6.12固件" >> release.txt
-        echo "后台：192.168.2.1" >> release.txt
-        echo "账号：root" >> release.txt
-        echo "密码：无" >> release.txt
-        echo "集成插件：nikki-rs(clash-rs) oxidns ddns turboacc-mtk" >> release.txt
+
+        case "${{ github.event_name }}" in
+          workflow_dispatch)
+            TRIGGER="手动触发（@${{ github.actor }}）" ;;
+          workflow_call)
+            TRIGGER="上游变更自动构建（update-checker 检测到 ${{ inputs.upstream_tag }}）" ;;
+          repository_dispatch)
+            TRIGGER="repository_dispatch（${{ github.event.action }}）" ;;
+          *)
+            TRIGGER="${{ github.event_name }}" ;;
+        esac
+
+        {
+          echo "## 编译来源"
+          echo ""
+          echo "- 触发方式：${TRIGGER}"
+          echo "- 运行编号：#${{ github.run_number }}（[构建日志](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})）"
+          echo "- 编译时间：$(date '+%Y-%m-%d %H:%M:%S') (UTC+8)"
+          echo ""
+          echo "## 固件信息"
+          echo ""
+          echo "| 项目 | 值 |"
+          echo "| --- | --- |"
+          echo "| 后台地址 | http://192.168.1.1 |"
+          echo "| 账号 / 密码 | root / 无 |"
+          echo "| 系统 | ${DISTRIB_DESC:-ImmortalWrt 25.12-SNAPSHOT} |"
+          echo "| 内核 | ${LINUX_VER:-未知} |"
+          echo ""
+          cat "$GITHUB_WORKSPACE/component-versions.md" 2>/dev/null
+          echo ""
+          echo "## 改动"
+          echo ""
+          echo "<details>"
+          echo "<summary><b>${REPO_URL#https://github.com/}</b> @ ${REPO_BRANCH}（上游源码）</summary>"
+          echo ""
+          cat "$GITHUB_WORKSPACE/upstream-changes.md" 2>/dev/null || echo "- 无"
+          echo ""
+          echo "</details>"
+          echo ""
+          echo "<details>"
+          echo "<summary><b>本仓库</b> ${GITHUB_REPOSITORY#*/}（配置 / 脚本）</summary>"
+          echo ""
+          cat "$GITHUB_WORKSPACE/repo-changes.md" 2>/dev/null || echo "- 无"
+          echo ""
+          echo "</details>"
+          echo ""
+          echo "刷机：保留配置用 sysupgrade -k，不保留加 -n；首次刷入前先备份 /etc/config。"
+          echo ""
+          echo "<!-- upstream-sha:${UPSTREAM_SHA} -->"
+        } > release.txt
         echo "status=success" >> $GITHUB_OUTPUT
 
     - name: Upload firmware to release
