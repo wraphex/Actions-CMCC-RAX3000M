@@ -46,6 +46,10 @@ define Package/oxidns/install
 
 	$(INSTALL_DIR) $(1)/etc/oxidns
 	$(INSTALL_CONF) $(PKG_BUILD_DIR)/config.yaml $(1)/etc/oxidns/config.yaml
+	# upstream ships a Debian-oriented relative path (./webui inside the working
+	# dir); on OpenWrt the WebUI lives in /usr/share/oxidns/webui
+	$(SED) 's|^      root: "\./webui"|      root: "/usr/share/oxidns/webui"|' \
+		$(1)/etc/oxidns/config.yaml
 
 	$(INSTALL_DIR) $(1)/usr/share/oxidns/webui
 	$(CP) $(PKG_BUILD_DIR)/webui/. $(1)/usr/share/oxidns/webui/
