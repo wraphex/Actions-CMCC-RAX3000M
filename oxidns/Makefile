@@ -53,6 +53,11 @@ define Package/oxidns/install
 
 	$(INSTALL_DIR) $(1)/usr/share/oxidns/webui
 	$(CP) $(PKG_BUILD_DIR)/webui/. $(1)/usr/share/oxidns/webui/
+
+	# config and downloaded rule sets live outside /etc/config, so register them
+	# with sysupgrade or every flash resets DNS policy to the packaged default
+	$(INSTALL_DIR) $(1)/lib/upgrade/keep.d
+	printf '/etc/oxidns/\n' > $(1)/lib/upgrade/keep.d/oxidns
 endef
 
 $(eval $(call BuildPackage,oxidns))
