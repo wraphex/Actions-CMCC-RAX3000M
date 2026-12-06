@@ -11,6 +11,10 @@
 #
 
 
+# luci-app-oxidns 是单包仓库（Makefile 在根目录），不能当 feed，直接 clone 进 package/
+rm -rf package/luci-app-oxidns
+git clone --depth=1 https://github.com/svenshi/luci-app-oxidns.git package/luci-app-oxidns
+
 # 把仓库自带的 oxidns 包加进构建（只装二进制 + WebUI + 上游默认 config）
 REPO_ROOT="${GITHUB_WORKSPACE:-$(pwd)/..}"
 rm -rf package/oxidns
