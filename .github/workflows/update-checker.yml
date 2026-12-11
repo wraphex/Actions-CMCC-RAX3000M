@@ -3,8 +3,8 @@ name: Check for Upstream Release
 on:
   workflow_dispatch:
   schedule:
-     # 每天 UTC 8:00 检查一次（无变更则跳过构建）
-     - cron: '0 8 * * *'
+     # 每周五北京时间 18:00（= UTC 10:00）检查一次（无变更则跳过构建）
+     - cron: '0 10 * * 5'
 
 permissions:
   contents: write
