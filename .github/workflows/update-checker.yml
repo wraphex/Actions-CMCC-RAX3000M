@@ -6,6 +6,10 @@ on:
      # 每天 UTC 8:00 检查一次（无变更则跳过构建）
      - cron: '0 8 * * *'
 
+permissions:
+  contents: write
+  actions: write  # 缓存保存 + 清理 runs，需覆盖被调用的 build workflow
+
 # ‼️ 上游信息
 # 固件源码：chasey-dev 的 25.12 分支（内核 / MTK 驱动 / HNAT 修复都来自这里）
 # 代理内核：Nikki RS 的 nikki-rs/Makefile（clash-rs 版本号）
